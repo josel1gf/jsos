@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Drivers JS OS
+Exec=jsos-drivers
+Icon=preferences-desktop-display
+Terminal=false
+Categories=System;

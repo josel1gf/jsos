@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# JS OS - detecta a GPU e instala o driver certo. AMD/Intel ja vem prontos (Mesa, amdgpu).
+gpus=$(lspci -nn | grep -Ei 'vga|3d|display')
+echo "$gpus"
+if echo "$gpus" | grep -qi nvidia; then
+  yad --title "Driver NVIDIA" --text "Placa NVIDIA detectada.\nInstalar o driver aberto (nvidia-open, GTX 16xx / RTX) ?\nPrecisa de internet." --button=Instalar:0 --button=Agora\ nao:1 || exit 0
+  pkexec bash -c 'pacman -S --noconfirm --needed nvidia-open-dkms nvidia-utils lib32-nvidia-utils linux-headers && echo "Reinicie o PC."'
+else
+  yad --title "Drivers" --text "AMD/Intel: driver aberto (amdgpu/Mesa) ja instalado e ativo.\nNada a fazer." --button=OK:0
+fi

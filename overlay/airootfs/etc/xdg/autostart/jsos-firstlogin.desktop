@@ -1,0 +1,4 @@
+[Desktop Entry]
+Type=Application
+Name=JS OS primeiro login
+Exec=sh -c "[ -f $HOME/.config/jsos-done ] || { /usr/local/bin/jsos-firstlogin; touch $HOME/.config/jsos-done; }"

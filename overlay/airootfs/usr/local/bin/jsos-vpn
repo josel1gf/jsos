@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""JS VPN - gerenciador de VPN do JS OS.
+O tunel usa o protocolo WireGuard (no kernel Linux). Criptografia NAO e reinventada de proposito:
+cripto caseira e insegura. O que e do JS OS: geracao de chaves/servidor/clientes, perfis,
+kill switch (nftables), protecao de DNS e status."""
+import argparse, ipaddress, json, os, re, subprocess, sys
+from pathlib import Path
+BASE = Path("/etc/jsos-vpn"); PROF = BASE/"profiles"; CLI = BASE/"clients"; STATE = BASE/"state.json"
+def run(*a, inp=None, check=True):
+    return subprocess.run(a, input=inp, text=True, capture_output=True, check=check).stdout.strip()
+def load():
+    return json.loads(STATE.read_text()) if STATE.exists() else {}
+def save(d): BASE.mkdir(0o700, exist_ok=True); STATE.write_text(json.dumps(d, indent=1)); STATE.chmod(0o600)
+def name_ok(n):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,15}", n): sys.exit("Nome invalido (use ate 15 letras/numeros/_/-)")
+    return n
+
+def server_init(a):
+    for d in (BASE, PROF, CLI): d.mkdir(0o700, parents=True, exist_ok=True)
+    net = ipaddress.ip_network(a.subnet); priv = run("wg", "genkey"); pub = run("wg", "pubkey", inp=priv)
+    eth = run("sh", "-c", "ip route show default | awk '{print $5; exit}'")
+    conf = f"""[Interface]
+Address = {net.network_address+1}/{net.prefixlen}
+ListenPort = {a.port}
+PrivateKey = {priv}
+PostUp = sysctl -qw net.ipv4.ip_forward=1; nft add table inet jsvpn_nat; nft 'add chain inet jsvpn_nat post {{ type nat hook postrouting priority 100; }}'; nft add rule inet jsvpn_nat post oifname "{eth}" masquerade
+PostDown = nft delete table inet jsvpn_nat
+"""
+    Path("/etc/wireguard/jsvpn.conf").write_text(conf); os.chmod("/etc/wireguard/jsvpn.conf", 0o600)
+    save({"role": "server", "endpoint": a.endpoint, "port": a.port, "subnet": a.subnet, "pub": pub, "next": 2})
+    print(f"Servidor criado. Ative com: systemctl enable --now wg-quick@jsvpn\nDepois: jsos-vpn add-peer <nome>")
+
+def add_peer(a):
+    s = load()
+    if s.get("role") != "server": sys.exit("Rode server-init neste servidor primeiro.")
+    n = name_ok(a.name); net = ipaddress.ip_network(s["subnet"]); ip = net.network_address + s["next"]
+    priv = run("wg", "genkey"); pub = run("wg", "pubkey", inp=priv); psk = run("wg", "genpsk")
+    with open("/etc/wireguard/jsvpn.conf", "a") as f:
+        f.write(f"\n# {n}\n[Peer]\nPublicKey = {pub}\nPresharedKey = {psk}\nAllowedIPs = {ip}/32\n")
+    if run("ip", "link", "show", "jsvpn", check=False):
+        run("sh", "-c", f"wg set jsvpn peer {pub} preshared-key <(echo {psk}) allowed-ips {ip}/32", check=False)
+    client = f"""[Interface]
+PrivateKey = {priv}
+Address = {ip}/{net.prefixlen}
+DNS = 1.1.1.1, 9.9.9.9
+
+[Peer]
+PublicKey = {s['pub']}
+PresharedKey = {psk}
+Endpoint = {s['endpoint']}:{s['port']}
+AllowedIPs = 0.0.0.0/0, ::/0
+PersistentKeepalive = 25
+"""
+    p = CLI/f"{n}.conf"; p.write_text(client); p.chmod(0o600); s["next"] += 1; save(s)
+    print(f"Cliente salvo em {p}. Copie para o PC e rode: jsos-vpn import {n}.conf")
+    if run("which", "qrencode", check=False): subprocess.run(["qrencode", "-t", "ansiutf8"], input=client, text=True)
+
+def killswitch_on(endpoint_ip, port):
+    rules = f"""table inet jsvpn {{
+  chain out {{ type filter hook output priority 0; policy drop;
+    oifname "lo" accept
+    oifname "wg-*" accept
+    ct state established,related accept
+    ip daddr {endpoint_ip} udp dport {port} accept
+    udp dport 67 accept
+    ip daddr {{ 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 }} accept
+  }}
+}}"""
+    subprocess.run(["nft", "delete", "table", "inet", "jsvpn"], capture_output=True)
+    run("nft", "-f", "-", inp=rules)
+def killswitch_off(): subprocess.run(["nft", "delete", "table", "inet", "jsvpn"], capture_output=True)
+
+def parse(p):
+    t = p.read_text(); m = re.search(r"Endpoint\s*=\s*([^:\s]+):(\d+)", t); return m.group(1), m.group(2)
+def do_import(a):
+    PROF.mkdir(0o700, parents=True, exist_ok=True); src = Path(a.file)
+    n = name_ok(a.name or src.stem); dst = PROF/f"{n}.conf"; dst.write_text(src.read_text()); dst.chmod(0o600)
+    s = load(); s.setdefault("profiles", []); s["profiles"] = sorted(set(s["profiles"]+[n])); s.setdefault("default", n); save(s)
+    print(f"Perfil '{n}' importado.")
+def up(a):
+    s = load(); n = a.name or s.get("default")
+    if not n: sys.exit("Nenhum perfil. Use: jsos-vpn import arquivo.conf")
+    name_ok(n); prof = PROF/f"{n}.conf"
+    if not prof.exists(): sys.exit("Perfil nao existe.")
+    host, port = parse(prof); ip = run("getent", "ahostsv4", host).split()[0]
+    if s.get("killswitch", True): killswitch_on(ip, port)
+    link = f"wg-{n}"[:15]; tmp = Path(f"/run/jsos-vpn-{link}.conf"); tmp.write_text(prof.read_text()); tmp.chmod(0o600)
+    r = subprocess.run(["wg-quick", "up", str(tmp)], capture_output=True, text=True)
+    if r.returncode: killswitch_off(); sys.exit("Falha ao conectar:\n"+r.stderr)
+    s["active"] = f"wg-run-{n}"; save(s); print(f"Conectado ({n}). Kill switch: {'ligado' if s.get('killswitch', True) else 'desligado'}")
+def down(a):
+    for i in run("sh", "-c", "wg show interfaces", check=False).split():
+        subprocess.run(["wg-quick", "down", i], capture_output=True)
+    for f in Path("/run").glob("jsos-vpn-*.conf"): f.unlink()
+    killswitch_off(); print("Desconectado. Kill switch removido.")
+def status(a):
+    ifs = run("sh", "-c", "wg show interfaces", check=False).split()
+    if not ifs: print("desconectado"); return
+    print("conectado"); print(run("wg", "show", ifs[0]))
+def ks(a):
+    s = load(); s["killswitch"] = (a.state == "on"); save(s); print("Kill switch:", a.state, "(vale na proxima conexao)")
+def lst(a):
+    s = load(); print("\n".join(f"{'*' if p==s.get('default') else ' '} {p}" for p in s.get("profiles", [])) or "(sem perfis)")
+
+if os.geteuid() != 0: os.execvp("sudo", ["sudo", sys.executable] + sys.argv)
+ap = argparse.ArgumentParser(prog="jsos-vpn"); sp = ap.add_subparsers(dest="c", required=True)
+x = sp.add_parser("server-init"); x.add_argument("--endpoint", required=True); x.add_argument("--port", type=int, default=51820); x.add_argument("--subnet", default="10.77.0.0/24"); x.set_defaults(f=server_init)
+x = sp.add_parser("add-peer"); x.add_argument("name"); x.set_defaults(f=add_peer)
+x = sp.add_parser("import"); x.add_argument("file"); x.add_argument("--name"); x.set_defaults(f=do_import)
+x = sp.add_parser("up"); x.add_argument("name", nargs="?"); x.set_defaults(f=up)
+sp.add_parser("down").set_defaults(f=down); sp.add_parser("status").set_defaults(f=status); sp.add_parser("list").set_defaults(f=lst)
+x = sp.add_parser("killswitch"); x.add_argument("state", choices=["on", "off"]); x.set_defaults(f=ks)
+a = ap.parse_args(); a.f(a)

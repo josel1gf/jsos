@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""JS OS - monitor de sensores em tempo real (CPU, GPU AMD, RAM, zram, disco, rede)."""
+import glob, os, time, psutil
+def rd(p):
+    try: return open(p).read().strip()
+    except OSError: return None
+def gpu():
+    for d in glob.glob("/sys/class/drm/card?/device"):
+        busy = rd(d+"/gpu_busy_percent")
+        if busy is None: continue
+        vu, vt = rd(d+"/mem_info_vram_used"), rd(d+"/mem_info_vram_total")
+        temp = next(iter(glob.glob(d+"/hwmon/hwmon*/temp1_input")), None)
+        t = int(rd(temp))/1000 if temp and rd(temp) else None
+        return busy, (int(vu)/2**20 if vu else 0), (int(vt)/2**20 if vt else 0), t
+def cputemp():
+    s = psutil.sensors_temperatures()
+    for k in ("k10temp","coretemp","zenpower"):
+        if k in s and s[k]: return s[k][0].current
+n0, d0, t0 = psutil.net_io_counters(), psutil.disk_io_counters(), time.time()
+psutil.cpu_percent(percpu=True)
+try:
+    while True:
+        time.sleep(1)
+        n1, d1, t1 = psutil.net_io_counters(), psutil.disk_io_counters(), time.time(); dt = t1 - t0
+        cpu = psutil.cpu_percent(percpu=True); f = psutil.cpu_freq(); m = psutil.virtual_memory(); sw = psutil.swap_memory()
+        g = gpu(); ct = cputemp()
+        os.system("clear")
+        print("== JS OS Monitor ==  (Ctrl+C sai)\n")
+        print(f"CPU   {sum(cpu)/len(cpu):5.1f}%  {f.current if f else 0:6.0f} MHz  temp {ct if ct else '--'} C")
+        print("      " + " ".join(f"{c:3.0f}" for c in cpu))
+        print(f"RAM   {m.used/2**20:6.0f} / {m.total/2**20:.0f} MiB ({m.percent}%)   zram/swap {sw.used/2**20:.0f} MiB")
+        if g: print(f"GPU   {g[0]}%  VRAM {g[1]:.0f}/{g[2]:.0f} MiB  temp {g[3] if g[3] else '--'} C")
+        print(f"DISCO leitura {(d1.read_bytes-d0.read_bytes)/dt/2**20:6.1f} MiB/s  escrita {(d1.write_bytes-d0.write_bytes)/dt/2**20:6.1f} MiB/s")
+        print(f"REDE  baixa {(n1.bytes_recv-n0.bytes_recv)/dt/1024:8.1f} KiB/s  sobe {(n1.bytes_sent-n0.bytes_sent)/dt/1024:8.1f} KiB/s")
+        print("\nModo:", rd(os.path.expanduser("~/.cache/jsos-mode")) or "performance")
+        n0, d0, t0 = n1, d1, t1
+except KeyboardInterrupt: pass

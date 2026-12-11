@@ -1,0 +1,21 @@
+---
+componentName: jsos
+strings:
+  productName: JS OS
+  shortProductName: JS OS
+  version: rolling
+  shortVersion: rolling
+  versionedName: JS OS
+  shortVersionedName: JS OS
+  bootloaderEntryName: JS OS
+  productUrl: ""
+  supportUrl: ""
+images:
+  productLogo: "logo.png"
+  productIcon: "logo.png"
+  productWelcome: "welcome.png"
+style:
+  sidebarBackground: "#0b1530"
+  sidebarText: "#e6ecff"
+  sidebarTextSelect: "#5ad1e6"
+slideshow: "show.qml"

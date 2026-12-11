@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""JS Shield - antivirus do JS OS (escrito do zero).
+Camadas: 1) hash SHA-256 conhecido  2) regras de padroes  3) heuristicas (ELF suspeito, packer, setuid)
+4) quarentena  5) protecao em tempo real (inotify). Base de assinaturas inicial e pequena:
+atualize com `jsos-av update --hashes lista.txt`."""
+import argparse, hashlib, json, math, os, re, shutil, stat, subprocess, sys, time
+from pathlib import Path
+DB = Path(os.environ.get("JSAV_DB", "/var/lib/jsos-av")); QUAR = DB/"quarantine"; HASHES = DB/"hashes.txt"; RULES = DB/"rules.json"
+LOG = Path(os.environ.get("JSAV_LOG", "/var/log/jsos-av.log"))
+SKIP = ("/proc", "/sys", "/dev", "/run", str(QUAR))
+TMPDIRS = ("/tmp", "/var/tmp", "/dev/shm")
+MAXSIZE = 100*2**20; HEAD = 8*2**20
+DEFAULT_RULES = [
+ {"name": "Test.EICAR", "sev": "test", "all": ["EICAR-STANDARD-ANTIVIRUS-TEST-FILE"]},
+ {"name": "Script.ReverseShell", "sev": "high", "any_all": [["bash -i", "/dev/tcp/"], ["nc ", " -e /bin/sh"], ["mkfifo", "nc ", "/bin/sh"]]},
+ {"name": "Miner.Stratum", "sev": "high", "any": ["stratum+tcp://", "stratum+ssl://", "cryptonight"]},
+ {"name": "Script.CurlPipeShell", "sev": "medium", "regex": r"(curl|wget)[^\n|]{0,200}\|\s*(sudo\s+)?(sh|bash)\b"},
+ {"name": "Persist.LDPreload", "sev": "medium", "all": ["/etc/ld.so.preload"]},
+ {"name": "Ransom.Note", "sev": "high", "all": ["YOUR FILES HAVE BEEN ENCRYPTED"]},
+]
+def log(msg):
+    line = f"{time.strftime('%F %T')} {msg}"; print(line)
+    try:
+        with open(LOG, "a") as f: f.write(line+"\n")
+    except OSError: pass
+def init():
+    QUAR.mkdir(parents=True, exist_ok=True)
+    if not RULES.exists(): RULES.write_text(json.dumps(DEFAULT_RULES, indent=1))
+    if not HASHES.exists(): HASHES.write_text("# sha256 [nome]\n")
+def known_hashes():
+    h = {}
+    for l in HASHES.read_text().splitlines():
+        p = l.split(None, 1)
+        if p and not p[0].startswith("#") and len(p[0]) == 64: h[p[0].lower()] = p[1] if len(p) > 1 else "Hash.Known"
+    return h
+def entropy(b):
+    if not b: return 0.0
+    c = [0]*256
+    for x in b: c[x] += 1
+    n = len(b); return -sum(v/n*math.log2(v/n) for v in c if v)
+def match_rule(r, data):
+    t = r.get
+    if "all" in r and all(s.encode() in data for s in r["all"]): return True
+    if "any" in r and any(s.encode() in data for s in r["any"]): return True
+    if "any_all" in r and any(all(s.encode() in data for s in g) for g in r["any_all"]): return True
+    if "regex" in r and re.search(r["regex"].encode(), data): return True
+    return False
+def scan_file(path, H, R):
+    """Retorna lista de (nome, severidade)."""
+    p = Path(path)
+    try:
+        st = p.lstat()
+        if not stat.S_ISREG(st.st_mode) or st.st_size == 0 or st.st_size > MAXSIZE: return []
+        sha = hashlib.sha256(); head = b""
+        with open(p, "rb") as f:
+            while (chunk := f.read(1 << 20)):
+                sha.update(chunk)
+                if len(head) < HEAD: head += chunk[:HEAD-len(head)]
+    except OSError: return []
+    out = []; hx = sha.hexdigest()
+    if hx in H: out.append((H[hx], "high"))
+    for r in R:
+        if match_rule(r, head): out.append((r["name"], r["sev"]))
+    is_elf = head[:4] == b"\x7fELF"
+    if is_elf:
+        sp = str(p)
+        if sp.startswith(TMPDIRS): out.append(("Heur.ELFInTemp", "medium"))
+        if b"UPX!" in head[:4096] or (len(head) > 4096 and entropy(head[:1 << 20]) > 7.4): out.append(("Heur.PackedELF", "medium"))
+        if any(part.startswith(".") and part not in (".", "..", ".local", ".cache", ".config", ".steam", ".var") for part in p.parts[1:-1]) and os.access(p, os.X_OK): out.append(("Heur.HiddenDirELF", "medium"))
+    if st.st_mode & (stat.S_ISUID | stat.S_ISGID) and str(p).startswith("/home"): out.append(("Heur.SetuidInHome", "high"))
+    return out
+def quarantine(path, why):
+    p = Path(path); sha = hashlib.sha256(p.read_bytes()).hexdigest()[:16]; qid = f"{int(time.time())}-{sha}"
+    dst = QUAR/f"{qid}.q"; shutil.move(str(p), dst); os.chmod(dst, 0)
+    (QUAR/f"{qid}.json").write_text(json.dumps({"orig": str(p), "why": why, "time": time.time()}))
+    log(f"QUARENTENA {p} ({why}) id={qid}"); return qid
+def notify(msg):
+    try:
+        for u in os.listdir("/run/user"):
+            name = subprocess.check_output(["id", "-nu", u], text=True).strip()
+            subprocess.run(["runuser", "-u", name, "--", "env", f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{u}/bus", "notify-send", "-u", "critical", "JS Shield", msg], capture_output=True, timeout=5)
+    except Exception: pass
+def handle(path, H, R, q):
+    res = scan_file(path, H, R)
+    if not res: return False
+    why = ", ".join(f"{n}[{s}]" for n, s in res); log(f"AMEACA {path}: {why}")
+    if q and any(s in ("high", "test") for _, s in res):
+        quarantine(path, why); notify(f"Ameaca isolada: {Path(path).name}")
+    return True
+def walk(paths):
+    for root in paths:
+        root = os.path.abspath(root)
+        if os.path.isfile(root): yield root; continue
+        for d, dirs, files in os.walk(root, followlinks=False):
+            dirs[:] = [x for x in dirs if not os.path.join(d, x).startswith(SKIP)]
+            for f in files: yield os.path.join(d, f)
+def cmd_scan(a):
+    init(); H, R = known_hashes(), json.loads(RULES.read_text()); n = bad = 0
+    for f in walk(a.paths or ["/home"]): n += 1; bad += handle(f, H, R, a.quarantine)
+    print(f"\n{n} arquivos verificados, {bad} com ameacas." + ("" if a.quarantine else " (use --quarantine para isolar)"))
+    return 1 if bad else 0
+def cmd_watch(a):
+    init(); H, R = known_hashes(), json.loads(RULES.read_text()); paths = a.paths or ["/home", "/tmp", "/var/tmp", "/dev/shm"]
+    log(f"Protecao em tempo real ligada: {paths}")
+    pr = subprocess.Popen(["inotifywait", "-m", "-r", "-q", "-e", "close_write,moved_to", "--format", "%w%f", "--exclude", r"/(\.cache|\.steam|\.local/share/Steam|node_modules)/"] + paths, stdout=subprocess.PIPE, text=True)
+    for line in pr.stdout:
+        f = line.rstrip("\n")
+        if not f.startswith(SKIP): handle(f, H, R, True)
+def cmd_list(a):
+    init()
+    for j in sorted(QUAR.glob("*.json")): d = json.loads(j.read_text()); print(f"{j.stem}  {d['orig']}  {d['why']}")
+def cmd_restore(a):
+    q, m = QUAR/f"{a.id}.q", QUAR/f"{a.id}.json"
+    if not q.exists(): sys.exit("ID nao encontrado")
+    d = json.loads(m.read_text()); os.chmod(q, 0o600); shutil.move(str(q), d["orig"]); m.unlink(); print("Restaurado em", d["orig"])
+def cmd_update(a):
+    init(); src = a.hashes
+    if src.startswith("http"):
+        import urllib.request; text = urllib.request.urlopen(src, timeout=30).read().decode()
+    else: text = Path(src).read_text()
+    new = {l.split()[0].lower() for l in text.splitlines() if l.strip() and not l.startswith("#") and len(l.split()[0]) == 64}
+    old = set(known_hashes()); add = new - old
+    with open(HASHES, "a") as f: f.writelines(f"{h} Hash.Imported\n" for h in sorted(add))
+    print(f"{len(add)} novas assinaturas. Total: {len(old)+len(add)}")
+def cmd_status(a):
+    init(); print(f"Hashes: {len(known_hashes())} | Regras: {len(json.loads(RULES.read_text()))} | Em quarentena: {len(list(QUAR.glob('*.json')))}")
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(prog="jsos-av"); sp = ap.add_subparsers(dest="c", required=True)
+    x = sp.add_parser("scan"); x.add_argument("paths", nargs="*"); x.add_argument("--quarantine", action="store_true"); x.set_defaults(f=cmd_scan)
+    x = sp.add_parser("watch"); x.add_argument("paths", nargs="*"); x.set_defaults(f=cmd_watch)
+    sp.add_parser("list").set_defaults(f=cmd_list); sp.add_parser("status").set_defaults(f=cmd_status)
+    x = sp.add_parser("restore"); x.add_argument("id"); x.set_defaults(f=cmd_restore)
+    x = sp.add_parser("update"); x.add_argument("--hashes", required=True); x.set_defaults(f=cmd_update)
+    a = ap.parse_args(); sys.exit(a.f(a) or 0)

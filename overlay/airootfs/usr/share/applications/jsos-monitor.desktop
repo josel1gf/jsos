@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Monitor JS OS
+Exec=xfce4-terminal -e jsos-monitor
+Icon=utilities-system-monitor
+Terminal=false
+Categories=System;

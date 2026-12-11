@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""JS OS - congelador do Modo Economia.
+Mantem so a janela em foco rodando; processos das outras janelas recebem SIGSTOP
+(0% CPU, estado preservado na RAM) e voltam com SIGCONT ao ganhar foco."""
+import os, re, signal, subprocess, time, psutil
+KEEP = {"xfce4-panel","xfwm4","xfdesktop","xfce4-session","Xorg","xfce4-terminal-dummy","jsos-center","yad"}
+def sh(*a):
+    try: return subprocess.check_output(a, text=True, stderr=subprocess.DEVNULL)
+    except Exception: return ""
+def window_pids():
+    pids = set()
+    for line in sh("wmctrl", "-lp").splitlines():
+        p = line.split(None, 4)
+        if len(p) >= 3 and p[1] != "-1" and p[2].isdigit(): pids.add(int(p[2]))
+    return pids
+def tree(pid):
+    try:
+        pr = psutil.Process(pid); return [pr] + pr.children(recursive=True)
+    except psutil.Error: return []
+def send(pid, sig):
+    for pr in tree(pid):
+        try:
+            if pr.name() in KEEP: continue
+            pr.send_signal(sig)
+        except psutil.Error: pass
+frozen = set()
+def thaw_all(*_):
+    for p in list(frozen): send(p, signal.SIGCONT)
+    raise SystemExit
+signal.signal(signal.SIGTERM, thaw_all); signal.signal(signal.SIGINT, thaw_all)
+while True:
+    act = sh("xdotool", "getactivewindow", "getwindowpid").strip()
+    active = int(act) if act.isdigit() else None
+    for p in window_pids():
+        if p == os.getpid(): continue
+        if p == active:
+            if p in frozen: send(p, signal.SIGCONT); frozen.discard(p)
+        elif p not in frozen:
+            send(p, signal.SIGSTOP); frozen.add(p)
+    time.sleep(1.0)

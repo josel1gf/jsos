@@ -1,0 +1,10 @@
+[Unit]
+Description=JS Shield - protecao em tempo real
+After=local-fs.target
+[Service]
+ExecStart=/usr/local/bin/jsos-av watch
+Restart=on-failure
+Nice=10
+IOSchedulingClass=idle
+[Install]
+WantedBy=multi-user.target

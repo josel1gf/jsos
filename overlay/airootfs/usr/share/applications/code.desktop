@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=VS Code
+Exec=code --ozone-platform=x11
+Icon=visual-studio-code
+Terminal=false
+Categories=Development;

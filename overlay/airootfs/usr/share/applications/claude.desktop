@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Claude
+Exec=brave --app=https://claude.ai
+Icon=internet-chat
+Terminal=false
+Categories=Network;

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Central JS OS
+Exec=jsos-center
+Icon=preferences-system
+Terminal=false
+Categories=System;

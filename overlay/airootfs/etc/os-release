@@ -1,0 +1,6 @@
+NAME="JS OS"
+PRETTY_NAME="JS OS"
+ID=jsos
+ID_LIKE=arch
+BUILD_ID=rolling
+HOME_URL="https://example.invalid/jsos"

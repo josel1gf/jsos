@@ -1,0 +1,97 @@
+# ===== Base, rede, Wi-Fi e Bluetooth =====
+networkmanager
+network-manager-applet
+nm-connection-editor
+wpa_supplicant
+iw
+wireless-regdb
+bluez
+bluez-utils
+blueman
+systemd-resolvconf
+# ===== Firmware e microcodigo =====
+linux-firmware
+sof-firmware
+amd-ucode
+intel-ucode
+# ===== Graficos (AMD/Intel abertos; NVIDIA via jsos-drivers) =====
+mesa
+vulkan-radeon
+vulkan-intel
+intel-media-driver
+libva-mesa-driver
+vulkan-icd-loader
+lib32-mesa
+lib32-vulkan-radeon
+lib32-vulkan-intel
+lib32-vulkan-icd-loader
+xorg-server
+xorg-xinit
+xorg-xrandr
+xorg-xset
+xdotool
+wmctrl
+# ===== Desktop enxuto (XFCE em X11) =====
+xfce4-session
+xfce4-settings
+xfce4-panel
+xfce4-power-manager
+xfce4-notifyd
+xfce4-terminal
+xfce4-screenshooter
+xfce4-taskmanager
+xfce4-pulseaudio-plugin
+xfce4-whiskermenu-plugin
+xfwm4
+xfdesktop
+thunar
+thunar-volman
+gvfs
+mousepad
+ristretto
+lightdm
+lightdm-gtk-greeter
+papirus-icon-theme
+inter-font
+ttf-jetbrains-mono
+noto-fonts
+noto-fonts-emoji
+# ===== Audio =====
+pipewire
+pipewire-pulse
+pipewire-alsa
+pipewire-jack
+wireplumber
+pavucontrol
+# ===== Jogos =====
+steam
+gamemode
+lib32-gamemode
+mangohud
+lib32-mangohud
+gamescope
+# ===== Apps =====
+discord
+obs-studio
+code
+flatpak
+# ===== Ferramentas JS OS =====
+python
+python-psutil
+yad
+libnotify
+brightnessctl
+cpupower
+lm_sensors
+stress-ng
+sysbench
+fio
+iperf3
+glmark2
+htop
+wireguard-tools
+nftables
+qrencode
+inotify-tools
+zram-generator
+btrfs-progs

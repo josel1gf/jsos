@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+mkdir -p "$HOME/Desktop"
+for a in jsos-center terminal files claude jsos-monitor; do
+  cp /usr/share/applications/$a.desktop "$HOME/Desktop/" 2>/dev/null; chmod +x "$HOME/Desktop/$a.desktop"
+done
+jsos-mode performance
+lspci | grep -qi nvidia && jsos-drivers

@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# JS OS - troca de modo: jsos-mode game|performance|economy|status
+mode="${1:-status}"; STATE="$HOME/.cache/jsos-mode"; mkdir -p "$(dirname "$STATE")"
+comp(){ xfconf-query -c xfwm4 -p /general/use_compositing -s "$1" 2>/dev/null; }
+notify(){ notify-send -i applications-games "JS OS" "$1" 2>/dev/null; }
+has_battery(){ ls /sys/class/power_supply/BAT* >/dev/null 2>&1; }
+stop_freezer(){ pkill -f "jsos-freeze" 2>/dev/null; pkill -CONT -u "$USER" . 2>/dev/null; }
+case "$mode" in
+  status) cat "$STATE" 2>/dev/null || echo performance; exit 0 ;;
+  game)
+    stop_freezer; sudo -n /usr/local/bin/jsos-mode-root game
+    comp false; xset s off -dpms 2>/dev/null
+    systemctl --user start gamemoded 2>/dev/null
+    pkill -x tumblerd 2>/dev/null
+    brightnessctl set 100% >/dev/null 2>&1
+    notify "Modo Jogo: tudo focado em FPS (CPU/GPU no maximo, efeitos desligados)." ;;
+  performance)
+    stop_freezer; sudo -n /usr/local/bin/jsos-mode-root performance
+    comp true; xset s default +dpms 2>/dev/null
+    brightnessctl set 80% >/dev/null 2>&1
+    notify "Modo Desempenho ativo." ;;
+  economy)
+    sudo -n /usr/local/bin/jsos-mode-root economy
+    comp false; xset s 120 +dpms 2>/dev/null
+    brightnessctl set 40% >/dev/null 2>&1
+    if has_battery; then
+      pactl set-sink-volume @DEFAULT_SINK@ 40% 2>/dev/null
+      out=$(xrandr | awk '/ connected/{print $1; exit}'); xrandr --output "$out" --mode 1280x720 2>/dev/null
+    fi
+    nohup /usr/local/bin/jsos-freeze >/dev/null 2>&1 &
+    notify "Modo Economia: clock reduzido, um app ativo por vez, o resto congelado." ;;
+  *) echo "uso: jsos-mode game|performance|economy|status"; exit 1 ;;
+esac
+echo "$mode" > "$STATE"

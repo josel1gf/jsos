@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Parte privilegiada dos modos do JS OS (CPU, GPU, memoria). Chamada por jsos-mode.
+set -u
+mode="${1:-}"
+cpu_gov(){ cpupower frequency-set -g "$1" >/dev/null 2>&1 || for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do echo "$1" > "$g" 2>/dev/null; done; }
+cpu_max_pct(){ # limita a frequencia maxima a N% do maximo do hardware
+  for d in /sys/devices/system/cpu/cpu*/cpufreq; do
+    [ -r "$d/cpuinfo_max_freq" ] || continue
+    echo $(( $(cat "$d/cpuinfo_max_freq") * $1 / 100 )) > "$d/scaling_max_freq" 2>/dev/null
+  done; }
+gpu_level(){ for f in /sys/class/drm/card*/device/power_dpm_force_performance_level; do [ -w "$f" ] && echo "$1" > "$f"; done; }
+case "$mode" in
+  game)        cpu_gov performance; cpu_max_pct 100; gpu_level high; sysctl -qw vm.swappiness=60 ;;
+  performance) cpu_gov performance; cpu_max_pct 100; gpu_level auto; sysctl -qw vm.swappiness=100 ;;
+  economy)     cpu_gov powersave;   cpu_max_pct 60;  gpu_level low;  sysctl -qw vm.swappiness=100 ;;
+  *) echo "uso: jsos-mode-root game|performance|economy"; exit 1 ;;
+esac

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# JS OS - benchmarks e stress: jsos-bench cpu|ram|cache|gpu|disk|net <servidor-iperf>|all
+case "${1:-}" in
+  cpu)   stress-ng --cpu 0 --cpu-method matrixprod --metrics-brief -t 30s ;;
+  ram)   sysbench memory --memory-total-size=8G run ;;
+  cache) stress-ng --cache 0 --metrics-brief -t 30s ;;
+  gpu)   glmark2 --off-screen ;;
+  disk)  d=$(mktemp -d); fio --name=jsos --directory="$d" --size=1G --bs=4k --rw=randrw --iodepth=32 --runtime=20 --time_based --ioengine=libaio --direct=1; rm -rf "$d" ;;
+  net)   [ -n "${2:-}" ] && iperf3 -c "$2" || echo "uso: jsos-bench net <servidor iperf3>" ;;
+  all)   for t in cpu ram cache disk; do echo "=== $t ==="; "$0" $t; done ;;
+  *)     echo "uso: jsos-bench cpu|ram|cache|gpu|disk|net <srv>|all" ;;
+esac

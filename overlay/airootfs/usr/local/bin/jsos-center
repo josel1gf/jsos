@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# JS OS - Central de controle (modos, VPN, antivirus, monitor, drivers)
+while true; do
+  cur=$(jsos-mode status)
+  yad --title "JS OS Central" --width 420 --center --text "Modo atual: <b>$cur</b>" \
+    --buttons-layout=spread \
+    --button="Economia:10" --button="Desempenho:11" --button="Jogo:12" \
+    --button="VPN:20" --button="Antivirus:30" --button="Monitor:40" --button="Drivers:50" --button="Fechar:0"
+  case $? in
+    10) jsos-mode economy;; 11) jsos-mode performance;; 12) jsos-mode game;;
+    20) if sudo -n jsos-vpn status 2>/dev/null | grep -q "conectado"; then sudo jsos-vpn down; else sudo jsos-vpn up; fi
+        notify-send "JS VPN" "$(sudo -n jsos-vpn status 2>&1 | head -3)";;
+    30) xfce4-terminal -e "bash -c 'sudo jsos-av scan ~ --quarantine; read -p Enter'";;
+    40) xfce4-terminal -e jsos-monitor;;
+    50) jsos-drivers;;
+    *) exit 0;;
+  esac
+done

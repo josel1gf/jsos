@@ -1,0 +1,2 @@
+liveuser ALL=(ALL) NOPASSWD: ALL
+%wheel ALL=(root) NOPASSWD: /usr/local/bin/jsos-mode-root, /usr/local/bin/jsos-vpn, /usr/local/bin/jsos-av
