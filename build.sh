@@ -4,6 +4,10 @@
 set -euo pipefail
 cd "$(dirname "$0")"; ROOT="$PWD"
 [ "$EUID" -ne 0 ] && { echo "Rode como root: sudo ./build.sh"; exit 1; }
+# extrai os arquivos do sistema (um unico pacote, imune a falhas de upload)
+[ -f jsos-files.tar.gz ] || { echo "ERRO: falta jsos-files.tar.gz no repositorio."; exit 1; }
+rm -rf overlay packages; tar xzf jsos-files.tar.gz
+[ -d overlay/skel-config ] && [ -d overlay/airootfs ] || { echo "ERRO: jsos-files.tar.gz incompleto."; exit 1; }
 [ -d aur-repo ] || { echo "Rode ./build-aur.sh primeiro."; exit 1; }
 P="$ROOT/work-profile"; rm -rf "$P" "$ROOT/work" ; cp -r /usr/share/archiso/configs/releng "$P"
 

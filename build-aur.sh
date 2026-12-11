@@ -10,6 +10,11 @@ while read -r pkg; do
   echo "==> $pkg"
   [ -d "aur-src/$pkg" ] || git clone "https://aur.archlinux.org/$pkg.git" "aur-src/$pkg"
   ( cd "aur-src/$pkg" && makepkg -sf --noconfirm --needed && cp -f ./*.pkg.tar.* "$REPO"/ )
-done < packages/aur.list
+done <<'LISTA'
+calamares
+brave-bin
+minecraft-launcher
+modrinth-app-bin
+LISTA
 repo-add "$REPO/jsos-local.db.tar.gz" "$REPO"/*.pkg.tar.*
 echo "Repo local pronto em $REPO"
