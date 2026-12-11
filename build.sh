@@ -26,10 +26,20 @@ echo brave-bin >> "$P/packages.x86_64"; echo minecraft-launcher >> "$P/packages.
 # remove o que o JS OS nao usa (deixa mais leve)
 sed -i '/^\(openssh\|nvme-cli\|mc\|vim\|nano\|emacs\|zsh\|grml-zsh-config\)$/d' "$P/packages.x86_64" || true
 printf 'nano\n' >> "$P/packages.x86_64"
+# 3b) remove pacotes que nao existem mais nos repositorios (evita falhar por 1 nome)
+if command -v pacman >/dev/null; then
+  pacman --config "$P/pacman.conf" -Sy --noconfirm >/dev/null 2>&1 || true
+  sort -u "$P/packages.x86_64" | while read -r pkg; do
+    [ -z "$pkg" ] && continue
+    if pacman --config "$P/pacman.conf" -Si "$pkg" >/dev/null 2>&1; then echo "$pkg"; else echo "AVISO: pacote '$pkg' nao existe, removido" >&2; fi
+  done > "$P/pk.tmp"; mv "$P/pk.tmp" "$P/packages.x86_64"
+fi
 
 # 4) overlay (scripts, tema, configs)
 cp -r overlay/airootfs/. "$P/airootfs/"
-install -d "$P/airootfs/home/liveuser"; cp -r overlay/airootfs/etc/skel/. "$P/airootfs/home/liveuser/"
+install -d "$P/airootfs/home/liveuser/.config" "$P/airootfs/etc/skel/.config"
+cp -r overlay/skel-config/. "$P/airootfs/home/liveuser/.config/"
+cp -r overlay/skel-config/. "$P/airootfs/etc/skel/.config/"
 chmod +x "$P"/airootfs/usr/local/bin/*
 
 # 5) usuario live + autologin
